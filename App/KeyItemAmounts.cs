@@ -23,29 +23,33 @@ internal static class KeyItemAmounts
     static int ReadInt(byte[] data, int offset) => BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(offset, 4));
     static void WriteInt(byte[] data, int offset, int value) => BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(offset, 4), value);
 
-    static (int Names, int Counts, int Item, int Free) Locate(byte[] data, KeyItem keyItem)
+    internal static void ValidateSave(byte[] data)
     {
         if (data.Length != Size || ReadInt(data, 0) != 0x01020304 ||
             ReadInt(data, 4) != 0x0047e0f4 || ReadInt(data, 8) != TableEnd + 8 ||
             ReadInt(data, TableEnd) != unchecked((int)0xa3db7114))
             throw new InvalidDataException("Choose a TOTK 1.2.1 progress.sav file.");
+    }
 
-        int FindArray(int hash, int stride)
+    internal static int FindArray(byte[] data, uint hash, int stride, int slots)
+    {
+        for (int i = 0x28; i < TableEnd; i += 8)
         {
-            for (int i = 0x28; i < TableEnd; i += 8)
-            {
-                if (ReadInt(data, i) != hash) continue;
-                int offset = ReadInt(data, i + 4);
-                if (offset >= TableEnd + 8 && offset <= Size - 4 - Slots * stride &&
-                    (offset & 3) == 0 && ReadInt(data, offset) == Slots)
-                    return offset + 4;
-                break;
-            }
-            throw new InvalidDataException("The save has an unexpected key-item inventory layout.");
+            if (unchecked((uint)ReadInt(data, i)) != hash) continue;
+            int offset = ReadInt(data, i + 4);
+            if (offset >= TableEnd + 8 && offset <= Size - 4 - slots * stride &&
+                (offset & 3) == 0 && ReadInt(data, offset) == slots)
+                return offset + 4;
+            break;
         }
+        throw new InvalidDataException("The save has an unexpected inventory layout.");
+    }
 
-        int names = FindArray(0x22c6530a, NameSize);
-        int counts = FindArray(0x60fac288, sizeof(int));
+    static (int Names, int Counts, int Item, int Free) Locate(byte[] data, KeyItem keyItem)
+    {
+        ValidateSave(data);
+        int names = FindArray(data, 0x22c6530a, NameSize, Slots);
+        int counts = FindArray(data, 0x60fac288, sizeof(int), Slots);
         if (names < counts + Slots * sizeof(int) && counts < names + Slots * NameSize)
             throw new InvalidDataException("The save has overlapping inventory data.");
 

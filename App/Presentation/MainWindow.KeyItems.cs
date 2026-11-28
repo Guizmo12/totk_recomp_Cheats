@@ -9,11 +9,11 @@ namespace HyruleCompanion;
 
 public partial class MainWindow
 {
-    string? keyItemSave;
-    byte[]? keyItemOriginal;
+    string? inventorySave;
+    byte[]? inventoryOriginal;
     KeyItem SelectedKeyItem => (KeyItem)KeyItemChoice.SelectedIndex;
 
-    void ChooseKeyItemSave(object sender, RoutedEventArgs e)
+    void ChooseInventorySave(object sender, RoutedEventArgs e)
     {
         try
         {
@@ -32,66 +32,80 @@ public partial class MainWindow
             if (dialog.ShowDialog(this) != true) return;
             var bytes = File.ReadAllBytes(dialog.FileName);
             KeyItemAmounts.Read(bytes, SelectedKeyItem);
-            keyItemSave = dialog.FileName;
-            keyItemOriginal = bytes;
-            RefreshKeyItemAmount();
+            WeaponModifiers.Read(bytes);
+            inventorySave = dialog.FileName;
+            inventoryOriginal = bytes;
+            RefreshInventoryEditor();
         }
         catch (Exception ex) { ShowNotice(ex.Message); }
     }
 
     void KeyItemChoiceChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (keyItemOriginal is not null) RefreshKeyItemAmount();
+        if (inventoryOriginal is not null) RefreshKeyItemAmount();
     }
 
     void RefreshKeyItemAmount()
     {
-        if (keyItemOriginal is null || keyItemSave is null) return;
-        int current = KeyItemAmounts.Read(keyItemOriginal, SelectedKeyItem);
+        if (inventoryOriginal is null || inventorySave is null) return;
+        int current = KeyItemAmounts.Read(inventoryOriginal, SelectedKeyItem);
         KeyItemAmount.Text = current.ToString(CultureInfo.InvariantCulture);
-        KeyItemStatus.Text = $"{Path.GetFileName(Path.GetDirectoryName(keyItemSave))} • current amount {current}";
-        KeyItemStatus.ToolTip = keyItemSave;
+        KeyItemStatus.Text = $"{Path.GetFileName(Path.GetDirectoryName(inventorySave))} • current amount {current}";
+        KeyItemStatus.ToolTip = inventorySave;
         ApplyKeyItemAmount.IsEnabled = true;
     }
 
     void ApplyKeyItemAmountClick(object sender, RoutedEventArgs e)
     {
-        if (keyItemOriginal is null || keyItemSave is null) return;
+        if (inventoryOriginal is null || inventorySave is null) return;
         if (!int.TryParse(KeyItemAmount.Text, NumberStyles.None, CultureInfo.InvariantCulture, out int amount) ||
             amount is < 0 or > KeyItemAmounts.Maximum)
         {
             ShowNotice("Enter a whole number from 0 to 999.");
             return;
         }
+        ApplyInventoryEdit(data => KeyItemAmounts.Set(data, SelectedKeyItem, amount));
+    }
+
+    void RefreshInventoryEditor()
+    {
+        RefreshKeyItemAmount();
+        RefreshWeapons();
+    }
+
+    void ApplyInventoryEdit(Action<byte[]> edit)
+    {
+        if (inventoryOriginal is null || inventorySave is null) return;
         string? temp = null;
         try
         {
             RequireTotkClosed();
-            var latest = File.ReadAllBytes(keyItemSave);
-            if (!latest.AsSpan().SequenceEqual(keyItemOriginal))
+            var latest = File.ReadAllBytes(inventorySave);
+            if (!latest.AsSpan().SequenceEqual(inventoryOriginal))
             {
                 KeyItemAmounts.Read(latest, SelectedKeyItem);
-                keyItemOriginal = latest;
-                RefreshKeyItemAmount();
+                WeaponModifiers.Read(latest);
+                inventoryOriginal = latest;
+                RefreshInventoryEditor();
                 ShowNotice("This save changed since you selected it. Review the refreshed amount and try again.");
                 return;
             }
             var updated = (byte[])latest.Clone();
-            KeyItemAmounts.Set(updated, SelectedKeyItem, amount);
+            edit(updated);
             if (updated.AsSpan().SequenceEqual(latest)) return;
 
             var backupFolder = Path.Combine(AppContext.BaseDirectory, "backups", "inventory");
             Directory.CreateDirectory(backupFolder);
-            var backup = Path.Combine(backupFolder, $"{Path.GetFileName(Path.GetDirectoryName(keyItemSave))}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.sav");
+            var backup = Path.Combine(backupFolder, $"{Path.GetFileName(Path.GetDirectoryName(inventorySave))}-{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.sav");
             File.WriteAllBytes(backup, latest);
-            temp = keyItemSave + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            temp = inventorySave + "." + Guid.NewGuid().ToString("N") + ".tmp";
             File.WriteAllBytes(temp, updated);
             RequireTotkClosed();
-            if (!File.ReadAllBytes(keyItemSave).AsSpan().SequenceEqual(latest))
+            if (!File.ReadAllBytes(inventorySave).AsSpan().SequenceEqual(latest))
                 throw new IOException("This save changed during editing. Choose the slot again.");
-            File.Replace(temp, keyItemSave, null);
-            keyItemOriginal = updated;
-            RefreshKeyItemAmount();
+            File.Replace(temp, inventorySave, null);
+            inventoryOriginal = updated;
+            RefreshInventoryEditor();
             ShowNotice("Saved the inventory amount. Load this slot in TOTK. The original is in backups/inventory.");
         }
         catch (Exception ex) { ShowNotice(ex.Message); }
