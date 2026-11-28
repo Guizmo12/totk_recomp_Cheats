@@ -6,7 +6,7 @@ A native Windows companion for **The Legend of Zelda: Tears of the Kingdom PC re
 
 ## Download and run
 
-[**Download Hyrule Companion v0.6.6 for Windows**](https://github.com/Guizmo12/totk_recomp_Cheats/raw/refs/heads/main/downloads/HyruleCompanion-v0.6.6.zip)
+[**Download Hyrule Companion v0.6.7 for Windows**](https://github.com/Guizmo12/totk_recomp_Cheats/raw/refs/heads/main/downloads/HyruleCompanion-v0.6.7.zip)
 
 1. Extract the ZIP into a writable folder. Keep the `assets` folder beside `HyruleCompanion.exe`.
 2. Install the [.NET 8 Desktop Runtime for Windows](https://dotnet.microsoft.com/en-us/download/dotnet/8.0) if it is not already installed.
@@ -128,3 +128,7 @@ Close TOTK and open **Cheats → Key item amounts**. Choose **Crystallized Charg
 ## Weapon modifiers
 
 Close TOTK and expand **Weapon modifiers** in Cheats, or select a weapon in the Item browser and click **Edit inventory modifiers**. Open the slot’s `progress.sav`, select the weapon, choose a modifier and click **Apply modifier**. Attack and durability bonuses accept +1 to +999. Load that slot in TOTK after editing. The app backs up the save in `backups/inventory`.
+
+## Spawn a weapon with a modifier
+
+In **Item browser → Weapons**, select a supported sword, two-handed weapon or spear. Choose **Spawn modifier**, enter an amount from 1 to 999 and click **Spawn item**. Attack Up, Attack Up+, Durability Up and Durability Up+ are available. The Master Sword keeps its regular spawn controls. On TOTK 1.2.1 with recomp 0.5.0, Attack Up +17 and Durability Up both appeared in the inventory after pickup.

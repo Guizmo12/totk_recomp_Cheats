@@ -47,6 +47,7 @@ public partial class MainWindow:Window {
   AddCheat("fall","No fall damage","Needs a game-code extension for this recomp.","Player","\uE81D",0,false);
   AddCheat("jump","High jump","Boost each jump. Hold Space or Xbox Y; adjust the height below.","World","\uE74A",8);
   cheats.First(c=>c.Id=="jump").Value=2;
+  SpawnBonusChoice.ItemsSource=BonusOptions.Take(5).ToArray();SpawnBonusChoice.SelectedIndex=0;
   ShowCheats(cheats);HotkeyList.ItemsSource=cheats.Where(c=>c.Supported).ToList();
   foreach(var c in new[]{"All items","Weapons","Bows","Shields","Materials","Zonai devices","Arrows","Key items"}){
    var b=new Button{Content=c,Tag=c,Style=(Style)FindResource("CategoryChip")};b.Click+=CategoryClick;CategoryChips.Children.Add(b);categoryButtons[c]=b;
@@ -89,7 +90,7 @@ public partial class MainWindow:Window {
   foreach(var (c,b) in categoryButtons){Chrome.SetSelected(b,c==category);}
  }
  void ItemSelected(object sender,SelectionChangedEventArgs e){if(e.AddedItems.OfType<Item>().FirstOrDefault() is Item item){foreach(var row in Descendants<ListBox>(ItemList).Where(row=>row!=e.OriginalSource))row.SelectedIndex=-1;SelectItem(item);e.Handled=true;}}
- void SelectItem(Item item){if(selected!=null)selected.IsCurrent=false;selected=item;item.IsCurrent=true;EditWeaponModifiers.Visibility=item.Category=="Weapons"?Visibility.Visible:Visibility.Collapsed;DetailName.Text=item.Name;DetailCategory.Text=item.Category.ToUpperInvariant();DetailId.Text=SpawnCatalog.WorldActor(item.Id);DetailImage.Source=Artwork.Load(item.ImagePath,256);DetailFavorite.Content=item.Star;SpecialItemNote.Text=item.UnitsPerPickup>1?$"Each pickup contains {item.UnitsPerPickup} arrows. Quantity counts bundles.":item.Special?"Special item: world spawning may differ from obtaining it normally.":"";settings.Recent.Remove(item.Id);settings.Recent.Insert(0,item.Id);if(settings.Recent.Count>60)settings.Recent.RemoveAt(60);UpdateSpawnControl();SaveSettings();}
+ void SelectItem(Item item){if(selected!=null)selected.IsCurrent=false;if(selected?.Id!=item.Id){SpawnBonusChoice.SelectedIndex=0;SpawnBonusAmount.Text="";}selected=item;item.IsCurrent=true;SpawnBonusPanel.Visibility=FrameBridge.SupportsSpawnBonus(item.Id)?Visibility.Visible:Visibility.Collapsed;EditWeaponModifiers.Visibility=item.Category=="Weapons"?Visibility.Visible:Visibility.Collapsed;DetailName.Text=item.Name;DetailCategory.Text=item.Category.ToUpperInvariant();DetailId.Text=SpawnCatalog.WorldActor(item.Id);DetailImage.Source=Artwork.Load(item.ImagePath,256);DetailFavorite.Content=item.Star;SpecialItemNote.Text=item.UnitsPerPickup>1?$"Each pickup contains {item.UnitsPerPickup} arrows. Quantity counts bundles.":item.Special?"Special item: world spawning may differ from obtaining it normally.":"";settings.Recent.Remove(item.Id);settings.Recent.Insert(0,item.Id);if(settings.Recent.Count>60)settings.Recent.RemoveAt(60);UpdateSpawnControl();SaveSettings();}
  void UpdateSpawnControl(){SpawnButton.IsEnabled=memory!=null&&advancedCompatible&&!spawning&&selected!=null&&selected.SpawnSupported&&worldActors.Contains(SpawnCatalog.WorldActor(selected.Id));SpawnStatus.Text=memory==null?"Connect to your game to check item spawning.":!advancedCompatible?"Item spawning is not compatible with this recomp build.":selected!=null&&!worldActors.Contains(SpawnCatalog.WorldActor(selected.Id))?"This entry has no world actor in your game. It cannot be dropped in front of Link.":spawning?"Creating your item…":"Experimental • spawns in front of Link. A save backup is created before first use.";SpawnButton.ToolTip=SpawnStatus.Text;}
  void FavoriteClick(object sender,RoutedEventArgs e){var item=(Item)((Button)sender).Tag;Favorite(item);e.Handled=true;}
  void DetailFavoriteClick(object sender,RoutedEventArgs e){if(selected!=null)Favorite(selected);}
@@ -177,11 +178,21 @@ public partial class MainWindow:Window {
   if(!selected.SpawnSupported){ShowNotice("This item cannot be spawned as a collectible.");return;}
   if(!int.TryParse(QuantityBox.Text,out var quantity)||quantity<1||quantity>25||!double.TryParse(DistanceBox.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out var distance)||!double.IsFinite(distance)||distance<1||distance>10){ShowNotice("Choose a quantity from 1 to 25 and a distance from 1 to 10 meters. Use a decimal point, for example 2.5.");return;}
   if(!worldActors.Contains(SpawnCatalog.WorldActor(selected.Id))){ShowNotice("The selected item has no world actor in this game.");return;}
+  int effectType=0,effectValue=0;
+  if(SpawnBonusPanel.Visibility==Visibility.Visible && SpawnBonusChoice.SelectedItem is BonusOption option && option.Bonus!=WeaponBonus.None){
+   if(!int.TryParse(SpawnBonusAmount.Text,NumberStyles.None,CultureInfo.InvariantCulture,out effectValue)||effectValue is <1 or >WeaponModifiers.Maximum){
+    ShowNotice("Enter a weapon bonus from +1 to +999.");return;
+   }
+   effectType=option.Bonus switch {
+    WeaponBonus.AttackUp=>1, WeaponBonus.AttackUpPlus=>2,
+    WeaponBonus.DurabilityUp=>3, WeaponBonus.DurabilityUpPlus=>4, _=>0
+   };
+  }
   var game=memory;var item=selected;var worldActor=SpawnCatalog.WorldActor(item.Id);spawning=true;UpdateSpawnControl();var spawned=new List<object>();string? error=null;
   try{
    BackupSaves();bridge??=new FrameBridge(game);var first=bridge.Frames;if(settings.ReturnToGame)game.FocusGame();SpawnStatus.Text="Return to the game to finish spawning…";var start=DateTime.UtcNow;while(bridge.Frames==first){await Task.Delay(40);if(memory!=game||!game.Alive)throw new InvalidOperationException("The game disconnected.");if((DateTime.UtcNow-start).TotalSeconds>60)throw new InvalidOperationException("The game is not presenting frames. Resume gameplay and try again.");}
    for(var n=0;n<quantity;n++){
-    if(memory!=game||!game.Alive)throw new InvalidOperationException("The game disconnected.");bridge.QueueSpawn(item.Id,n,distance);start=DateTime.UtcNow;
+    if(memory!=game||!game.Alive)throw new InvalidOperationException("The game disconnected.");bridge.QueueSpawn(item.Id,n,distance,effectType,effectValue);start=DateTime.UtcNow;
     while(bridge.State!=3){await Task.Delay(30);if(memory!=game||!game.Alive)throw new InvalidOperationException("The game disconnected.");if((DateTime.UtcNow-start).TotalSeconds>5)throw new InvalidOperationException("The game has not completed the spawn request. No further items were queued.");}
     if(!bridge.Result||bridge.PreActor==0)throw new InvalidOperationException($"The game declined this item (result {bridge.ResultCode}).");var pre=bridge.PreActor;ulong actor=0;
     while(actor==0){await Task.Delay(40);if(memory!=game||!game.Alive)throw new InvalidOperationException("The game disconnected.");actor=BitConverter.ToUInt64(game.Read(pre+0x20,8));if((DateTime.UtcNow-start).TotalSeconds>15)throw new InvalidOperationException("The game accepted the request, but the item has not finished loading.");}
@@ -190,7 +201,7 @@ public partial class MainWindow:Window {
    var label=item.UnitsPerPickup>1?$"{quantity} bundle{(quantity==1?"":"s")} ({quantity*item.UnitsPerPickup} arrows)":$"{quantity} × {item.Name}";
    FooterStatus.Text=$"Spawned {label} in front of Link.";ShowNotice($"Spawned {label}. Your original save backup is in the app’s backups folder.");
   }catch(Exception ex){error=ex.Message;ShowNotice("Item spawning: "+ex.Message);}
-  finally{File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"spawn-report.json"),JsonSerializer.Serialize(new{time=DateTimeOffset.Now,item=item.Id,worldActor,requested=quantity,unitsPerPickup=item.UnitsPerPickup,totalUnits=quantity*item.UnitsPerPickup,error,verifiedActors=spawned,player=PoseReport()},new JsonSerializerOptions{WriteIndented=true}));spawning=false;UpdateSpawnControl();}
+  finally{File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"spawn-report.json"),JsonSerializer.Serialize(new{time=DateTimeOffset.Now,item=item.Id,worldActor,requested=quantity,effectType,effectValue,unitsPerPickup=item.UnitsPerPickup,totalUnits=quantity*item.UnitsPerPickup,error,verifiedActors=spawned,player=PoseReport()},new JsonSerializerOptions{WriteIndented=true}));spawning=false;UpdateSpawnControl();}
  }
  void ShowNotice(string message){Notice.Text=message;var success=message.StartsWith("Spawned ")||message.StartsWith("Saved ")||message.StartsWith("Arrived ")||message.StartsWith("Returned ")||message.StartsWith("Connection report saved");Notice.Foreground=NoticeBorder.BorderBrush=(Brush)FindResource(success?"SuccessBrush":"WarningBrush");NoticeBorder.Visibility=Visibility.Visible;}
  void SaveSettings(){try{settings.Save();}catch(Exception e){FooterStatus.Text="Preferences could not be saved: "+e.Message;}}

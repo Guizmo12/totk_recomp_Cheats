@@ -44,8 +44,10 @@ public sealed class FrameBridge:IDisposable {
    }
   }catch{throw;}
  }
- public void QueueSpawn(string itemId,int quantityIndex,double distance){
+ public void QueueSpawn(string itemId,int quantityIndex,double distance, int effectType=0, int effectValue=0){
   var actor=SpawnCatalog.WorldActor(itemId);
+  if(effectType!=0 && (!SupportsSpawnBonus(actor) || effectType is <1 or >4 || effectValue is <1 or >999))
+   throw new InvalidOperationException("Choose a supported melee weapon and a bonus from +1 to +999.");
   if(State is 1 or 2)throw new InvalidOperationException("The previous item is still being created.");
   if(actor.Length<1||actor.Length>96||actor.Any(c=>!(char.IsAsciiLetterOrDigit(c)||c=='_')))throw new InvalidOperationException("The actor name is invalid.");
   if(distance<1||distance>10||quantityIndex<0||quantityIndex>=25)throw new InvalidOperationException("Choose 1–25 items and a spawn distance from 1 to 10 meters.");
@@ -56,9 +58,27 @@ public sealed class FrameBridge:IDisposable {
   RawWrite(Mailbox+0x100,Encoding.ASCII.GetBytes(actor+'\0'));Q(Mailbox+0x80,Mailbox+0x100);
   var arg=new byte[0x98];F(arg,0,x);F(arg,4,pose.Y+1f);F(arg,8,z);F(arg,12,1);F(arg,28,1);F(arg,44,1);F(arg,48,1);F(arg,52,1);F(arg,56,1);
   BitConverter.GetBytes(Mailbox+0x190).CopyTo(arg,0x40);BitConverter.GetBytes(Mailbox+0x2000).CopyTo(arg,0x58);arg[0x90]=7;RawWrite(Mailbox+0x200,arg);
-  var blackboard=new byte[0x1918];BitConverter.GetBytes(32).CopyTo(blackboard,0);BitConverter.GetBytes(Mailbox+0x2018).CopyTo(blackboard,8);RawWrite(Mailbox+0x2000,blackboard);
+  var blackboard=new byte[0x1918];BitConverter.GetBytes(32).CopyTo(blackboard,0);BitConverter.GetBytes(Mailbox+0x2018).CopyTo(blackboard,8);if(effectType!=0){
+   BitConverter.GetBytes(2).CopyTo(blackboard,16);
+   SetSpawnInt(blackboard,0,"Equipment_ExEffectType",effectType);
+   SetSpawnInt(blackboard,1,"Equipment_ExEffectValue",effectValue);
+  }
+  RawWrite(Mailbox+0x2000,blackboard);
   var mgr=BitConverter.ToUInt64(memory.Read(NativeMemory.Main+0x4722920,8));if(mgr<0x10000||mgr>0x7FFFFFFFFF)throw new InvalidOperationException("The actor manager is not ready.");
   var regs=new ulong[]{mgr,Mailbox+0x80,Mailbox+0x200,0,1,0,0,0};SetArguments(regs,NativeMemory.Main+0xAB92CC,memory.ImageBase+build.SpawnRva);
+ }
+ // Guest equipment initialization accepts S32 blackboard parameters.
+ public static bool SupportsSpawnBonus(string actor) => actor!="Weapon_Sword_070" &&
+  (actor.StartsWith("Weapon_Sword_",StringComparison.Ordinal) ||
+   actor.StartsWith("Weapon_Lsword_",StringComparison.Ordinal) ||
+   actor.StartsWith("Weapon_Spear_",StringComparison.Ordinal));
+ void SetSpawnInt(byte[] blackboard,int index,string key,int value){
+  int slot=0x18+index*0xc8;
+  BitConverter.GetBytes(2).CopyTo(blackboard,slot);
+  BitConverter.GetBytes(Mailbox+0x2000+(ulong)slot+20).CopyTo(blackboard,slot+8);
+  BitConverter.GetBytes(128).CopyTo(blackboard,slot+16);
+  Encoding.ASCII.GetBytes(key).CopyTo(blackboard,slot+20);
+  BitConverter.GetBytes(value).CopyTo(blackboard,slot+0x98);
  }
  public void QueueTeleport(PlayerPose destination){
   if(State is 1 or 2)throw new InvalidOperationException("The previous game action is still running.");var current=PlayerLocator.Read(memory);

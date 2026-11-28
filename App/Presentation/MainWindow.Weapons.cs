@@ -7,7 +7,10 @@ namespace HyruleCompanion;
 public partial class MainWindow
 {
     sealed record WeaponRow(SavedWeapon Weapon, string Display);
-    sealed record BonusOption(WeaponBonus Bonus, string Label);
+    sealed record BonusOption(WeaponBonus Bonus, string Label)
+    {
+        public override string ToString() => Label;
+    }
 
     static readonly BonusOption[] BonusOptions =
     [
@@ -19,6 +22,12 @@ public partial class MainWindow
         new(WeaponBonus.CriticalHit, "Critical Hit"),
         new(WeaponBonus.LongThrow, "Long Throw")
     ];
+
+    void SpawnBonusChanged(object sender, SelectionChangedEventArgs e)
+    {
+        SpawnBonusAmount.IsEnabled = SpawnBonusChoice.SelectedItem is BonusOption option &&
+            WeaponModifiers.HasAmount(option.Bonus);
+    }
 
     void OpenWeaponEditor(object sender, RoutedEventArgs e)
     {
